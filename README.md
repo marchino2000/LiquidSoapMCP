@@ -192,6 +192,7 @@ All documentation tools accept an optional `version` argument. Omit it to use th
 - `get_changelog({ version? })` — fetches `migrating.html` for the version.
 - `get_examples({ task })` — version-independent snippets.
 - `validate_script_syntax({ script | script_path, version? })` — runs `liquidsoap --check` inside the official `savonet/liquidsoap` Docker image. The image tag is resolved from the script's `# ... version v<X.Y.Z>` header (or via the `version` argument). Requires Docker installed and the daemon running.
+- `visualize_script_sources({ script | script_path, version?, direction?, dump_delay? })` — runs `liquidsoap --describe-sources` inside the official Docker image and returns a Mermaid diagram of the resolved operator graph. Surfaces internal operators the source code never names (e.g. `safe_blank`, `track_audio_amplify`, the inner `switch` of a `fallback`). Script must type-check and be non-fallible (wrap with `mksafe`). See [docs/source-graph.md](docs/source-graph.md) for how to read the output.
 
 ## Documentation Sections
 - `language`
@@ -211,7 +212,7 @@ All documentation tools accept an optional `version` argument. Omit it to use th
 
 # Roadmap
 
-- [ ] Liquidsoap script graph visualization  
+- [x] Liquidsoap script graph visualization (Mermaid, via `--describe-sources`)  
 - [x] Integrate `liquidsoap --check` for full type validation  
 - [x] Multi-version switching (2.2.x, 2.3.x, 2.4.x)  
 - [ ] Fuzzy search & semantic function lookup  

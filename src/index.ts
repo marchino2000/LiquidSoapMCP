@@ -18,6 +18,12 @@ import {
   type ValidationResult,
   type DeprecationWarning,
 } from "./dockerValidator.js";
+import {
+  runDescribeSources,
+  toMermaid,
+  countNodes,
+  type DescribeSourcesResult,
+} from "./describeSources.js";
 
 const DOC_HOST = "https://www.liquidsoap.info";
 
@@ -356,6 +362,56 @@ function formatValidationReport(
   return lines.join("\n");
 }
 
+function formatDescribeReport(
+  result: DescribeSourcesResult,
+  label: string,
+  direction: "TD" | "LR"
+): string {
+  const lines: string[] = [];
+  lines.push(`# Liquidsoap source graph: ${label}`);
+  lines.push(`Image: \`${result.image}\` | exit code: ${result.exitCode}`);
+  lines.push("");
+
+  if (!result.ok) {
+    lines.push(`❌ Could not produce graph.`);
+    if (result.imageMissing) {
+      lines.push("");
+      lines.push(
+        `Image tag \`${result.image}\` was not found on Docker Hub. The version header in the script likely does not match a real Liquidsoap release.`
+      );
+    }
+    if (result.errors.length > 0) {
+      lines.push("");
+      lines.push("## Errors");
+      for (const err of result.errors) {
+        lines.push(
+          `- ${err.file}:${err.line} (char ${err.column}) — ${err.message.replace(/\n/g, " ")}`
+        );
+      }
+      lines.push("");
+      lines.push("Run `validate_script_syntax` for full validation. Common cause: the script is fallible — wrap sources with `mksafe(...)` before output.");
+    } else {
+      const blob = (result.stderr || result.stdout).trim();
+      if (blob) {
+        lines.push("");
+        lines.push("## Compiler output");
+        lines.push("```");
+        lines.push(blob.slice(0, 4000));
+        lines.push("```");
+      }
+    }
+    return lines.join("\n");
+  }
+
+  const total = countNodes(result.roots);
+  lines.push(`✅ Resolved graph: ${total} operator${total === 1 ? "" : "s"} across ${result.roots.length} output${result.roots.length === 1 ? "" : "s"}.`);
+  lines.push("");
+  lines.push("```mermaid");
+  lines.push(toMermaid(result.roots, { direction }));
+  lines.push("```");
+  return lines.join("\n");
+}
+
 /**
  * Main server
  */
@@ -452,6 +508,40 @@ const tools: Tool[] = [
     inputSchema: {
       type: "object",
       properties: { version: VERSION_PROP },
+    },
+  },
+  {
+    name: "visualize_script_sources",
+    description:
+      "Render a Liquidsoap script's resolved source/operator graph as a Mermaid diagram. Uses `liquidsoap --describe-sources` inside the official savonet/liquidsoap Docker image — surfaces implicit operators the source code never names (e.g. `safe_blank`, `track_audio_amplify`, the inner `switch` of `fallback`). The script must type-check and be non-fallible (e.g. wrap in `mksafe`) for the compiler to run it. Runs with `--network none`. Requires Docker installed and the daemon running.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        script: {
+          type: "string",
+          description:
+            "LiquidSoap script content. Written to a temp file. Provide either `script` or `script_path`, not both.",
+        },
+        script_path: {
+          type: "string",
+          description:
+            "Absolute host path to an existing .liq file. Mounted read-only into the container. Provide either `script` or `script_path`, not both.",
+        },
+        version: {
+          type: "string",
+          description:
+            "Override the Liquidsoap version tag (e.g. '2.4.3'). Falls back to the version header inside the script.",
+        },
+        direction: {
+          type: "string",
+          description: "Mermaid layout direction. `TD` (top-down, default) or `LR` (left-right).",
+          enum: ["TD", "LR"],
+        },
+        dump_delay: {
+          type: "number",
+          description: "Seconds the compiler runs the script before dumping (default 0.1). Increase for scripts whose graph settles later.",
+        },
+      },
     },
   },
   {
@@ -594,6 +684,48 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           : await withTempScript(content, (p) => runDockerCheck({ hostPath: p, version }));
 
         const report = formatValidationReport(result, warnings, label);
+        return result.ok ? textResponse(report) : errorResponse(report);
+      }
+
+      case "visualize_script_sources": {
+        requireArgs(args);
+        const script = args.script as string | undefined;
+        const scriptPath = args.script_path as string | undefined;
+        const versionOverride = args.version as string | undefined;
+        const direction = (args.direction as "TD" | "LR" | undefined) ?? "TD";
+        const dumpDelay = args.dump_delay as number | undefined;
+
+        if (!script && !scriptPath) {
+          throw new Error("Provide either `script` (content) or `script_path` (absolute file path).");
+        }
+        if (script && scriptPath) {
+          throw new Error("Provide only one of `script` or `script_path`, not both.");
+        }
+
+        const content = scriptPath ? await readScriptFile(scriptPath) : script!;
+        const label = scriptPath ?? "<inline script>";
+
+        const version = versionOverride ?? extractVersion(content);
+        if (!version) {
+          return errorResponse(
+            "No version header detected in script. Expected a line like:\n" +
+              "  # This Liquidsoap script is created for version v2.4.3\n\n" +
+              'Provide a `version` argument (e.g. "2.4.3") or add the header, then retry.'
+          );
+        }
+
+        const docker = await checkDockerAvailable();
+        if (!docker.ok) {
+          return errorResponse(`Docker unavailable: ${docker.error}`);
+        }
+
+        const result: DescribeSourcesResult = scriptPath
+          ? await runDescribeSources({ hostPath: scriptPath, version, dumpDelay })
+          : await withTempScript(content, (p) =>
+              runDescribeSources({ hostPath: p, version, dumpDelay })
+            );
+
+        const report = formatDescribeReport(result, label, direction);
         return result.ok ? textResponse(report) : errorResponse(report);
       }
 

@@ -146,6 +146,10 @@ export function parseLiquidsoapErrors(
     const line = Number(m[2]);
     const column = m[3];
     const message = m[4].trim().split("\n").slice(0, 6).join("\n");
+    // Compiler emits both `Error N:` and `Warning N:` blocks under the same
+    // `At <file>, line ..., char ...:` header. Only treat real errors as
+    // failures; warnings travel through the warnings channel instead.
+    if (!/\bError\s+-?\d+:/.test(message)) continue;
     const key = `${file}:${line}:${column}:${message}`;
     if (seen.has(key)) continue;
     seen.add(key);
