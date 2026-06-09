@@ -21,90 +21,114 @@ import {
 
 const DOC_HOST = "https://www.liquidsoap.info";
 
-// Map of known Liquidsoap versions → documentation path under DOC_HOST.
-// Add new versions here as Liquidsoap releases them.
-const LIQUIDSOAP_VERSIONS: Record<string, { docPath: string }> = {
-  "2.4.3": { docPath: "doc-2.4.3" },
-  "2.4.2": { docPath: "doc-2.4.2" },
-  "2.4.1": { docPath: "doc-2.4.1" },
-  "2.4.0": { docPath: "doc-2.4.0" },
-  "2.3.3": { docPath: "doc-2.3.3" },
-  "2.3.2": { docPath: "doc-2.3.2" },
-  "2.3.1": { docPath: "doc-2.3.1" },
-  "2.3.0": { docPath: "doc-2.3.0" },
-  "2.2.5": { docPath: "doc-2.2.5" },
-  "2.2.4": { docPath: "doc-2.2.4" },
-  "2.2.3": { docPath: "doc-2.2.3" },
-  "2.2.2": { docPath: "doc-2.2.2" },
-  "2.2.1": { docPath: "doc-2.2.1" },
-  "2.2.0": { docPath: "doc-2.2.0" },
-};
+// Known Liquidsoap versions, newest first. The newest entry becomes the default.
+// Doc path is derived as `doc-<version>` — no need to repeat it per entry.
+const KNOWN_VERSIONS = [
+  "2.4.3",
+  "2.4.2",
+  "2.4.1",
+  "2.4.0",
+  "2.3.3",
+  "2.3.2",
+  "2.3.1",
+  "2.3.0",
+  "2.2.5",
+  "2.2.4",
+  "2.2.3",
+  "2.2.2",
+  "2.2.1",
+  "2.2.0",
+] as const;
+type LiquidsoapVersion = (typeof KNOWN_VERSIONS)[number];
+const KNOWN_VERSION_SET: ReadonlySet<string> = new Set(KNOWN_VERSIONS);
+const DEFAULT_VERSION: LiquidsoapVersion = KNOWN_VERSIONS[0];
 
-const KNOWN_VERSIONS = Object.keys(LIQUIDSOAP_VERSIONS);
-// Default = newest known. Keep LIQUIDSOAP_VERSIONS ordered newest-first.
-const DEFAULT_VERSION = KNOWN_VERSIONS[0];
+const SECTIONS = {
+  language: { path: "language.html", description: "Complete language reference including syntax, types, functions, and modules" },
+  reference: { path: "reference.html", description: "Core API reference with all built-in functions and operators" },
+  protocols: { path: "protocols.html", description: "Supported protocols (HTTP, Icecast, HLS, etc.)" },
+  settings: { path: "settings.html", description: "Runtime configuration settings" },
+  ffmpeg: { path: "ffmpeg.html", description: "FFmpeg integration and filters" },
+  quickstart: { path: "quick_start.html", description: "Getting started tutorial" },
+  cookbook: { path: "cookbook.html", description: "Common recipes and patterns" },
+  encoding_formats: { path: "encoding_formats.html", description: "Audio and video encoding formats" },
+  migrating: { path: "migrating.html", description: "Migration notes and changelog between Liquidsoap versions" },
+} as const;
+type SectionName = keyof typeof SECTIONS;
+const SECTION_NAMES = Object.keys(SECTIONS) as SectionName[];
 
-const SECTION_DESCRIPTIONS: Record<string, string> = {
-  language: "Complete language reference including syntax, types, functions, and modules",
-  reference: "Core API reference with all built-in functions and operators",
-  protocols: "Supported protocols (HTTP, Icecast, HLS, etc.)",
-  settings: "Runtime configuration settings",
-  ffmpeg: "FFmpeg integration and filters",
-  quickstart: "Getting started tutorial",
-  cookbook: "Common recipes and patterns",
-  encoding_formats: "Audio and video encoding formats",
-  migrating: "Migration notes and changelog between Liquidsoap versions",
-};
-
-const SECTION_PATHS: Record<string, string> = {
-  language: "language.html",
-  reference: "reference.html",
-  protocols: "protocols.html",
-  settings: "settings.html",
-  ffmpeg: "ffmpeg.html",
-  quickstart: "quick_start.html",
-  cookbook: "cookbook.html",
-  encoding_formats: "encoding_formats.html",
-  migrating: "migrating.html",
-};
-
-const SECTION_NAMES = Object.keys(SECTION_DESCRIPTIONS);
-
-function resolveVersion(input: unknown): string {
+function resolveVersion(input: unknown): LiquidsoapVersion {
   if (input === undefined || input === null || input === "") {
     return DEFAULT_VERSION;
   }
   if (typeof input !== "string") {
     throw new Error(`\`version\` must be a string. Known: ${KNOWN_VERSIONS.join(", ")}.`);
   }
-  if (!LIQUIDSOAP_VERSIONS[input]) {
+  if (!KNOWN_VERSION_SET.has(input)) {
     throw new Error(
       `Unknown Liquidsoap version: "${input}". Known versions: ${KNOWN_VERSIONS.join(", ")}. Call \`list_versions\` to enumerate.`
     );
   }
-  return input;
+  return input as LiquidsoapVersion;
 }
 
-function docBase(version: string): string {
-  return `${DOC_HOST}/${LIQUIDSOAP_VERSIONS[version].docPath}`;
+function docPath(version: LiquidsoapVersion): string {
+  return `doc-${version}`;
 }
 
-function sectionUrl(version: string, section: string): string {
-  const path = SECTION_PATHS[section];
-  if (!path) {
+function docBase(version: LiquidsoapVersion): string {
+  return `${DOC_HOST}/${docPath(version)}`;
+}
+
+function sectionUrl(version: LiquidsoapVersion, section: string): string {
+  if (!(section in SECTIONS)) {
     throw new Error(
       `Unknown section: "${section}". Available: ${SECTION_NAMES.join(", ")}.`
     );
   }
-  return `${docBase(version)}/${path}`;
+  return `${docBase(version)}/${SECTIONS[section as SectionName].path}`;
 }
 
-function listSectionsForVersion(version: string) {
+function listSectionsForVersion(version: LiquidsoapVersion) {
   return SECTION_NAMES.map((name) => ({
     name,
-    description: SECTION_DESCRIPTIONS[name],
+    description: SECTIONS[name].description,
     url: sectionUrl(version, name),
   }));
+}
+
+// Shared schema fragments
+const VERSION_PROP = {
+  type: "string",
+  description: `Liquidsoap version. Default: ${DEFAULT_VERSION}. Known: ${KNOWN_VERSIONS.join(", ")}.`,
+  enum: KNOWN_VERSIONS as readonly string[],
+} as const;
+
+const defaultNote = `default ${DEFAULT_VERSION}`;
+
+type ToolResponse = {
+  content: { type: "text"; text: string }[];
+  isError?: boolean;
+};
+
+function textResponse(text: string): ToolResponse {
+  return { content: [{ type: "text", text }] };
+}
+
+function errorResponse(text: string): ToolResponse {
+  return { content: [{ type: "text", text }], isError: true };
+}
+
+function jsonResponse(value: unknown): ToolResponse {
+  return textResponse(JSON.stringify(value, null, 2));
+}
+
+function requireArgs<T extends object>(
+  args: T | undefined
+): asserts args is T {
+  if (!args) {
+    throw new Error("Missing arguments");
+  }
 }
 
 // Cache for fetched documentation
@@ -167,7 +191,7 @@ function extractTextFromHtml(html: string): string {
 /**
  * Search for functions in the documentation
  */
-async function searchFunctions(query: string, version: string): Promise<string> {
+async function searchFunctions(query: string, version: LiquidsoapVersion): Promise<string> {
   const referenceUrl = sectionUrl(version, "reference");
   const html = await fetchDocumentation(referenceUrl);
 
@@ -367,7 +391,7 @@ const tools: Tool[] = [
   },
   {
     name: "get_documentation",
-    description: `Fetch a specific section of the Liquidsoap documentation for the requested version (default ${DEFAULT_VERSION}). Use \`list_versions\` to see known versions.`,
+    description: `Fetch a specific section of the Liquidsoap documentation for the requested version (${defaultNote}). Use \`list_versions\` to see known versions.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -376,11 +400,7 @@ const tools: Tool[] = [
           description: `Documentation section to fetch. Available: ${SECTION_NAMES.join(", ")}`,
           enum: SECTION_NAMES,
         },
-        version: {
-          type: "string",
-          description: `Liquidsoap version to fetch docs for. Default: ${DEFAULT_VERSION}. Known: ${KNOWN_VERSIONS.join(", ")}.`,
-          enum: KNOWN_VERSIONS,
-        },
+        version: VERSION_PROP,
         max_length: {
           type: "number",
           description: "Maximum length of returned content in characters (default: 50000)",
@@ -391,7 +411,7 @@ const tools: Tool[] = [
   },
   {
     name: "search_functions",
-    description: `Search for functions or operators in the Liquidsoap API reference for the requested version (default ${DEFAULT_VERSION}).`,
+    description: `Search for functions or operators in the Liquidsoap API reference for the requested version (${defaultNote}).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -399,27 +419,17 @@ const tools: Tool[] = [
           type: "string",
           description: "Search term (function name, keyword, or description)",
         },
-        version: {
-          type: "string",
-          description: `Liquidsoap version to search in. Default: ${DEFAULT_VERSION}.`,
-          enum: KNOWN_VERSIONS,
-        },
+        version: VERSION_PROP,
       },
       required: ["query"],
     },
   },
   {
     name: "get_changelog",
-    description: `Get the changelog / migration notes for the requested Liquidsoap version (default ${DEFAULT_VERSION}). Fetches the live migrating.html page for the version.`,
+    description: `Get the changelog / migration notes for the requested Liquidsoap version (${defaultNote}). Fetches the live migrating.html page for the version.`,
     inputSchema: {
       type: "object",
-      properties: {
-        version: {
-          type: "string",
-          description: `Liquidsoap version. Default: ${DEFAULT_VERSION}.`,
-          enum: KNOWN_VERSIONS,
-        },
-      },
+      properties: { version: VERSION_PROP },
     },
   },
   {
@@ -438,16 +448,10 @@ const tools: Tool[] = [
   },
   {
     name: "list_sections",
-    description: `List all documentation sections with their URL for the requested version (default ${DEFAULT_VERSION}).`,
+    description: `List all documentation sections with their URL for the requested version (${defaultNote}).`,
     inputSchema: {
       type: "object",
-      properties: {
-        version: {
-          type: "string",
-          description: `Liquidsoap version. Default: ${DEFAULT_VERSION}.`,
-          enum: KNOWN_VERSIONS,
-        },
-      },
+      properties: { version: VERSION_PROP },
     },
   },
   {
@@ -488,96 +492,51 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
   try {
     switch (name) {
-      case "get_version": {
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                default_version: DEFAULT_VERSION,
-                default_documentation_base: docBase(DEFAULT_VERSION),
-                known_versions: KNOWN_VERSIONS,
-                server_version: "1.0.0",
-              }, null, 2),
-            },
-          ],
-        };
-      }
+      case "get_version":
+        return jsonResponse({
+          default_version: DEFAULT_VERSION,
+          default_documentation_base: docBase(DEFAULT_VERSION),
+          known_versions: KNOWN_VERSIONS,
+          server_version: "1.0.0",
+        });
 
-      case "list_versions": {
-        const payload = {
+      case "list_versions":
+        return jsonResponse({
           default: DEFAULT_VERSION,
           versions: KNOWN_VERSIONS.map((v) => ({
             version: v,
-            doc_path: LIQUIDSOAP_VERSIONS[v].docPath,
+            doc_path: docPath(v),
             documentation_base: docBase(v),
             is_default: v === DEFAULT_VERSION,
           })),
-        };
-        return {
-          content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
-        };
-      }
+        });
 
       case "list_sections": {
         const version = resolveVersion(args?.version);
-        const sections = listSectionsForVersion(version);
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({ version, sections }, null, 2),
-            },
-          ],
-        };
+        return jsonResponse({ version, sections: listSectionsForVersion(version) });
       }
 
       case "get_documentation": {
-        if (!args) {
-          throw new Error("Missing arguments");
-        }
+        requireArgs(args);
         const section = args.section as string;
         const version = resolveVersion(args.version);
         const maxLength = (args.max_length as number) || 50000;
 
-        if (!SECTION_PATHS[section]) {
-          throw new Error(`Unknown section: ${section}. Available: ${SECTION_NAMES.join(", ")}`);
-        }
-
         const url = sectionUrl(version, section);
         const html = await fetchDocumentation(url);
         let text = extractTextFromHtml(html);
-
         if (text.length > maxLength) {
           text = text.substring(0, maxLength) + "\n\n[Content truncated. Use max_length parameter to adjust.]";
         }
 
-        return {
-          content: [
-            {
-              type: "text",
-              text: `# Liquidsoap ${version} — ${section}\n\nSource: ${url}\n\n${text}`,
-            },
-          ],
-        };
+        return textResponse(`# Liquidsoap ${version} — ${section}\n\nSource: ${url}\n\n${text}`);
       }
 
       case "search_functions": {
-        if (!args) {
-          throw new Error("Missing arguments");
-        }
+        requireArgs(args);
         const query = args.query as string;
         const version = resolveVersion(args.version);
-        const results = await searchFunctions(query, version);
-
-        return {
-          content: [
-            {
-              type: "text",
-              text: results,
-            },
-          ],
-        };
+        return textResponse(await searchFunctions(query, version));
       }
 
       case "get_changelog": {
@@ -585,56 +544,31 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const url = sectionUrl(version, "migrating");
         let body: string;
         try {
-          const html = await fetchDocumentation(url);
-          body = extractTextFromHtml(html);
+          body = extractTextFromHtml(await fetchDocumentation(url));
         } catch (e) {
           body = `Could not fetch migrating.html: ${e instanceof Error ? e.message : String(e)}`;
         }
-        const header = `# Liquidsoap ${version} — changelog / migration notes\n\nSource: ${url}\n`;
-        return {
-          content: [
-            {
-              type: "text",
-              text: `${header}\n${body}`,
-            },
-          ],
-        };
+        return textResponse(
+          `# Liquidsoap ${version} — changelog / migration notes\n\nSource: ${url}\n\n${body}`
+        );
       }
 
       case "get_examples": {
-        if (!args) {
-          throw new Error("Missing arguments");
-        }
-        const task = args.task as string;
-        const example = getExamples(task);
-
-        return {
-          content: [
-            {
-              type: "text",
-              text: example,
-            },
-          ],
-        };
+        requireArgs(args);
+        return textResponse(getExamples(args.task as string));
       }
 
       case "validate_script_syntax": {
-        if (!args) {
-          throw new Error("Missing arguments");
-        }
+        requireArgs(args);
         const script = args.script as string | undefined;
         const scriptPath = args.script_path as string | undefined;
         const versionOverride = args.version as string | undefined;
 
         if (!script && !scriptPath) {
-          throw new Error(
-            "Provide either `script` (content) or `script_path` (absolute file path)."
-          );
+          throw new Error("Provide either `script` (content) or `script_path` (absolute file path).");
         }
         if (script && scriptPath) {
-          throw new Error(
-            "Provide only one of `script` or `script_path`, not both."
-          );
+          throw new Error("Provide only one of `script` or `script_path`, not both.");
         }
 
         const content = scriptPath ? await readScriptFile(scriptPath) : script!;
@@ -642,45 +576,25 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
         const version = versionOverride ?? extractVersion(content);
         if (!version) {
-          return {
-            content: [
-              {
-                type: "text",
-                text:
-                  "No version header detected in script. Expected a line like:\n" +
-                  "  # This Liquidsoap script is created for version v2.4.2\n\n" +
-                  "Provide a `version` argument (e.g. \"2.4.2\") or add the header, then retry.",
-              },
-            ],
-            isError: true,
-          };
+          return errorResponse(
+            "No version header detected in script. Expected a line like:\n" +
+              "  # This Liquidsoap script is created for version v2.4.2\n\n" +
+              'Provide a `version` argument (e.g. "2.4.2") or add the header, then retry.'
+          );
         }
 
         const docker = await checkDockerAvailable();
         if (!docker.ok) {
-          return {
-            content: [{ type: "text", text: `Docker unavailable: ${docker.error}` }],
-            isError: true,
-          };
+          return errorResponse(`Docker unavailable: ${docker.error}`);
         }
 
         const warnings = runDeprecationChecks(content);
-
         const result: ValidationResult = scriptPath
           ? await runDockerCheck({ hostPath: scriptPath, version })
-          : await withTempScript(content, (p) =>
-              runDockerCheck({ hostPath: p, version })
-            );
+          : await withTempScript(content, (p) => runDockerCheck({ hostPath: p, version }));
 
-        return {
-          content: [
-            {
-              type: "text",
-              text: formatValidationReport(result, warnings, label),
-            },
-          ],
-          isError: !result.ok,
-        };
+        const report = formatValidationReport(result, warnings, label);
+        return result.ok ? textResponse(report) : errorResponse(report);
       }
 
       default:
@@ -688,15 +602,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    return {
-      content: [
-        {
-          type: "text",
-          text: `Error: ${errorMessage}`,
-        },
-      ],
-      isError: true,
-    };
+    return errorResponse(`Error: ${errorMessage}`);
   }
 });
 

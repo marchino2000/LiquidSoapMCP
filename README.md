@@ -3,27 +3,28 @@
 [![Verified on MseeP](https://mseep.ai/badge.svg)](https://mseep.ai/app/73aaa99a-1f95-4a39-bcce-9c6a56e7dc52)
 
 <!-- SEO META TAGS -->
-<meta name="description" content="Liquidsoap MCP Server: AI-powered, version-accurate Liquidsoap 2.4.0 documentation and code generation for Claude, ChatGPT, Cursor, and other MCP clients.">
-<meta name="keywords" content="Liquidsoap, LiquidSoapMCP, MCP Server, AI streaming, web radio, Icecast, HLS, Claude, ChatGPT, LLM, Model Context Protocol, streaming automation, radio automation, .liq scripts, audio pipelines">
+<meta name="description" content="Liquidsoap MCP Server: AI-powered, multi-version Liquidsoap documentation (2.2.x – 2.4.x) and real `liquidsoap --check` script validation via Docker, for Claude, ChatGPT, Cursor, and other MCP clients.">
+<meta name="keywords" content="Liquidsoap, LiquidSoapMCP, MCP Server, AI streaming, web radio, Icecast, HLS, Claude, ChatGPT, LLM, Model Context Protocol, streaming automation, radio automation, .liq scripts, audio pipelines, multi-version">
 <meta property="og:title" content="LiquidSoap MCP Server">
-<meta property="og:description" content="Give your AI assistant accurate Liquidsoap 2.4.0 documentation, examples, and script validation using the Model Context Protocol.">
+<meta property="og:description" content="Give your AI assistant accurate multi-version Liquidsoap documentation, examples, and real Docker-backed `liquidsoap --check` validation via the Model Context Protocol.">
 <meta property="og:type" content="software">
 <meta property="og:image" content="https://raw.githubusercontent.com/splinesreticulating/LiquidSoapMCP/main/assets/og-image.png">
 <meta name="twitter:card" content="summary_large_image">
 <!-- END SEO TAGS -->
 
 # LiquidSoap MCP Server  
-### *Version-accurate Liquidsoap scripting using the official 2.4.0 docs.*
+### *Version-accurate Liquidsoap scripting across 2.2.x – 2.4.x, with real Docker-backed `liquidsoap --check` validation.*
 
 LLMs get Liquidsoap wrong a lot. Mixing 1.x docs, outdated blog posts, and half-remembered API examples.
 
 **This MCP server fixes that.**
 
-It gives your AI assistant (Claude, ChatGPT, Cursor, Windsurf, etc.) **real Liquidsoap 2.4.0 documentation, examples, and API references**, making it finally possible to:
+It gives your AI assistant (Claude, ChatGPT, Cursor, Windsurf, etc.) **real Liquidsoap documentation pinned to a specific version**, plus **real script validation** by shelling out to `liquidsoap --check` inside the official `savonet/liquidsoap` Docker image. That makes it finally possible to:
 
-- Understand `.liq` scripts  
-- Generate correct 2.4.0 code  
-- Fix errors and deprecated usage  
+- Understand `.liq` scripts against the exact version you target  
+- Generate correct code for 2.2.x, 2.3.x, or 2.4.x  
+- Catch real parser and type errors before deploying  
+- Fix deprecated usage and 1.x leftovers  
 - Explore operators, functions, transitions, and patterns  
 - Build web radio pipelines with confidence  
 
@@ -41,31 +42,29 @@ Liquidsoap is incredibly powerful, but:
 - Even the official docs are spread across sections, pages, and changelogs  
 
 **This MCP server gives your AI one job:**  
-*Stick to Liquidsoap 2.4.0 exactly.*
+*Stick to the exact Liquidsoap version you target — and verify with the real compiler.*
 
-It exposes a clean, structured API around the official docs so your assistant becomes a reliable Liquidsoap expert.
+It exposes a clean, structured API around the official docs (per version) plus a Docker-backed validator that runs `liquidsoap --check`, so your assistant becomes a reliable Liquidsoap expert.
 
 ---
 
 # Features
 
-## Version-Pinned Documentation (2.4.0)
-- Full language reference  
-- Core API functions & operators  
-- Protocols (Icecast, HLS, HTTP, SRT, etc.)  
-- Encoder/decoder options  
-- Runtime settings  
+## Multi-Version Documentation
+- Known versions: `2.4.3`, `2.4.2`, `2.4.1`, `2.4.0`, `2.3.3`, `2.3.2`, `2.3.1`, `2.3.0`, `2.2.5` – `2.2.0`.
+- Default = newest known version (currently `2.4.3`). Every doc tool accepts an optional `version` arg.  
+- Full language reference, core API, protocols, settings, FFmpeg, encoders, cookbook, quickstart, migrating notes — per version.
 
 ## Smart Search
-- Search functions/operators by name or keyword  
+- Search functions/operators by name or keyword inside any known version's reference page  
 - Search through examples, patterns, and cookbook items  
-- Search 2.4.0 changelog & migration notes
+- Pull per-version changelog / migration notes via `get_changelog`
 
 ## Script Assistance
-- Detect deprecated functions (e.g. `null()`, `insert_metadata`)  
-- Warn about 1.x syntax  
-- Highlight common design pitfalls  
 - **Real `liquidsoap --check` validation** via the official `savonet/liquidsoap` Docker image — full parser + type check, not regex.  
+- Resolves the image tag from a `# ... version v<X.Y.Z>` script header (overridable via `version` arg).  
+- Returns structured `file:line` errors with the host path, not the in-container path.  
+- Preflight deprecation warnings (`null()`, `insert_metadata` operator, `replaygain`, …).
 
 ## Example Library
 Ready-to-use snippets:
@@ -92,11 +91,12 @@ Ask:
 
 - “Explain what this Liquidsoap script does.”  
 - “Add a fallback before the HLS output.”  
-- “Show the docs for `crossfade`.”  
+- “Show the docs for `crossfade` in 2.3.3.”  
 - “Fix deprecated functions in this script.”  
-- “Rewrite this using Liquidsoap 2.4.0-style `null`.”  
+- “Validate this `.liq` file against Liquidsoap 2.4.3.”  
+- “What changed between 2.3.3 and 2.4.3? Use `get_changelog`.”  
 
-Your AI responds using *only* the pinned 2.4.0 docs.
+Your AI responds using *only* the docs for the version you ask for, and can verify the script with the real compiler.
 
 ---
 
@@ -105,6 +105,7 @@ Your AI responds using *only* the pinned 2.4.0 docs.
 ## Prerequisites
 - Node.js ≥ 18  
 - Any MCP-compatible client
+- **Docker** with the daemon running, if you want to use `validate_script_syntax`. The first run pulls `savonet/liquidsoap:v<X.Y.Z>` from Docker Hub; subsequent runs are cached.
 
 ## Install via npm (recommended)
 
@@ -201,6 +202,10 @@ All documentation tools accept an optional `version` argument. Omit it to use th
 - `ffmpeg`
 - `quickstart`
 - `cookbook`
+- `migrating` — migration notes / changelog (also used by `get_changelog`)
+
+## Known Versions
+`2.4.3` (default), `2.4.2`, `2.4.1`, `2.4.0`, `2.3.3`, `2.3.2`, `2.3.1`, `2.3.0`, `2.2.5`, `2.2.4`, `2.2.3`, `2.2.2`, `2.2.1`, `2.2.0`. Adding a new release is a one-line change to `KNOWN_VERSIONS` in `src/index.ts`; the newest entry automatically becomes the default.
 
 ---
 
@@ -208,7 +213,7 @@ All documentation tools accept an optional `version` argument. Omit it to use th
 
 - [ ] Liquidsoap script graph visualization  
 - [x] Integrate `liquidsoap --check` for full type validation  
-- [ ] Multi-version switching (2.2.x, 2.3.x, etc.)  
+- [x] Multi-version switching (2.2.x, 2.3.x, 2.4.x)  
 - [ ] Fuzzy search & semantic function lookup  
 - [ ] “Explain this error log” tool  
 - [ ] Pattern/snippet library  
@@ -229,7 +234,8 @@ PRs welcome. Especially:
 
 # Resources
 
-- https://www.liquidsoap.info/doc-2.4.0/  
+- https://www.liquidsoap.info/doc-2.4.3/ (default version docs)  
+- https://hub.docker.com/r/savonet/liquidsoap (official image used for validation)  
 - https://modelcontextprotocol.io/  
 - https://github.com/modelcontextprotocol/typescript-sdk  
 
