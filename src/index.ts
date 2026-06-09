@@ -19,44 +19,93 @@ import {
   type DeprecationWarning,
 } from "./dockerValidator.js";
 
-const LIQUIDSOAP_VERSION = "2.4.0";
-const DOC_BASE_URL = `https://www.liquidsoap.info/doc-${LIQUIDSOAP_VERSION}`;
+const DOC_HOST = "https://www.liquidsoap.info";
 
-// Documentation sections mapping
-const DOC_SECTIONS = {
-  language: {
-    url: `${DOC_BASE_URL}/language.html`,
-    description: "Complete language reference including syntax, types, functions, and modules",
-  },
-  reference: {
-    url: `${DOC_BASE_URL}/reference.html`,
-    description: "Core API reference with all built-in functions and operators",
-  },
-  protocols: {
-    url: `${DOC_BASE_URL}/protocols.html`,
-    description: "Supported protocols (HTTP, Icecast, HLS, etc.)",
-  },
-  settings: {
-    url: `${DOC_BASE_URL}/settings.html`,
-    description: "Runtime configuration settings",
-  },
-  ffmpeg: {
-    url: `${DOC_BASE_URL}/ffmpeg.html`,
-    description: "FFmpeg integration and filters",
-  },
-  quickstart: {
-    url: `${DOC_BASE_URL}/quick_start.html`,
-    description: "Getting started tutorial",
-  },
-  cookbook: {
-    url: `${DOC_BASE_URL}/cookbook.html`,
-    description: "Common recipes and patterns",
-  },
-  encoding_formats: {
-    url: `${DOC_BASE_URL}/encoding_formats.html`,
-    description: "Audio and video encoding formats",
-  },
+// Map of known Liquidsoap versions → documentation path under DOC_HOST.
+// Add new versions here as Liquidsoap releases them.
+const LIQUIDSOAP_VERSIONS: Record<string, { docPath: string }> = {
+  "2.4.3": { docPath: "doc-2.4.3" },
+  "2.4.2": { docPath: "doc-2.4.2" },
+  "2.4.1": { docPath: "doc-2.4.1" },
+  "2.4.0": { docPath: "doc-2.4.0" },
+  "2.3.3": { docPath: "doc-2.3.3" },
+  "2.3.2": { docPath: "doc-2.3.2" },
+  "2.3.1": { docPath: "doc-2.3.1" },
+  "2.3.0": { docPath: "doc-2.3.0" },
+  "2.2.5": { docPath: "doc-2.2.5" },
+  "2.2.4": { docPath: "doc-2.2.4" },
+  "2.2.3": { docPath: "doc-2.2.3" },
+  "2.2.2": { docPath: "doc-2.2.2" },
+  "2.2.1": { docPath: "doc-2.2.1" },
+  "2.2.0": { docPath: "doc-2.2.0" },
 };
+
+const KNOWN_VERSIONS = Object.keys(LIQUIDSOAP_VERSIONS);
+// Default = newest known. Keep LIQUIDSOAP_VERSIONS ordered newest-first.
+const DEFAULT_VERSION = KNOWN_VERSIONS[0];
+
+const SECTION_DESCRIPTIONS: Record<string, string> = {
+  language: "Complete language reference including syntax, types, functions, and modules",
+  reference: "Core API reference with all built-in functions and operators",
+  protocols: "Supported protocols (HTTP, Icecast, HLS, etc.)",
+  settings: "Runtime configuration settings",
+  ffmpeg: "FFmpeg integration and filters",
+  quickstart: "Getting started tutorial",
+  cookbook: "Common recipes and patterns",
+  encoding_formats: "Audio and video encoding formats",
+  migrating: "Migration notes and changelog between Liquidsoap versions",
+};
+
+const SECTION_PATHS: Record<string, string> = {
+  language: "language.html",
+  reference: "reference.html",
+  protocols: "protocols.html",
+  settings: "settings.html",
+  ffmpeg: "ffmpeg.html",
+  quickstart: "quick_start.html",
+  cookbook: "cookbook.html",
+  encoding_formats: "encoding_formats.html",
+  migrating: "migrating.html",
+};
+
+const SECTION_NAMES = Object.keys(SECTION_DESCRIPTIONS);
+
+function resolveVersion(input: unknown): string {
+  if (input === undefined || input === null || input === "") {
+    return DEFAULT_VERSION;
+  }
+  if (typeof input !== "string") {
+    throw new Error(`\`version\` must be a string. Known: ${KNOWN_VERSIONS.join(", ")}.`);
+  }
+  if (!LIQUIDSOAP_VERSIONS[input]) {
+    throw new Error(
+      `Unknown Liquidsoap version: "${input}". Known versions: ${KNOWN_VERSIONS.join(", ")}. Call \`list_versions\` to enumerate.`
+    );
+  }
+  return input;
+}
+
+function docBase(version: string): string {
+  return `${DOC_HOST}/${LIQUIDSOAP_VERSIONS[version].docPath}`;
+}
+
+function sectionUrl(version: string, section: string): string {
+  const path = SECTION_PATHS[section];
+  if (!path) {
+    throw new Error(
+      `Unknown section: "${section}". Available: ${SECTION_NAMES.join(", ")}.`
+    );
+  }
+  return `${docBase(version)}/${path}`;
+}
+
+function listSectionsForVersion(version: string) {
+  return SECTION_NAMES.map((name) => ({
+    name,
+    description: SECTION_DESCRIPTIONS[name],
+    url: sectionUrl(version, name),
+  }));
+}
 
 // Cache for fetched documentation
 const docCache = new Map<string, { content: string; timestamp: number }>();
@@ -118,8 +167,8 @@ function extractTextFromHtml(html: string): string {
 /**
  * Search for functions in the documentation
  */
-async function searchFunctions(query: string): Promise<string> {
-  const referenceUrl = DOC_SECTIONS.reference.url;
+async function searchFunctions(query: string, version: string): Promise<string> {
+  const referenceUrl = sectionUrl(version, "reference");
   const html = await fetchDocumentation(referenceUrl);
 
   // Extract function definitions (this is a simplified search)
@@ -139,10 +188,10 @@ async function searchFunctions(query: string): Promise<string> {
   }
 
   if (results.length === 0) {
-    return `No functions found matching "${query}". Try a different search term.`;
+    return `No functions found matching "${query}" in Liquidsoap ${version}. Try a different search term.`;
   }
 
-  return `Found ${results.length} matches for "${query}":\n\n${results.slice(0, 10).join("\n---\n")}`;
+  return `Found ${results.length} matches for "${query}" (Liquidsoap ${version}):\n\n${results.slice(0, 10).join("\n---\n")}`;
 }
 
 /**
@@ -302,7 +351,15 @@ const server = new Server(
 const tools: Tool[] = [
   {
     name: "get_version",
-    description: "Get the LiquidSoap version this server supports (2.4.0)",
+    description: `Get this server's default Liquidsoap version (${DEFAULT_VERSION}) and the list of versions it knows about.`,
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+  },
+  {
+    name: "list_versions",
+    description: "List all Liquidsoap versions this server knows documentation paths for, with their doc URLs and a marker for the default.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -310,14 +367,19 @@ const tools: Tool[] = [
   },
   {
     name: "get_documentation",
-    description: "Fetch a specific section of the LiquidSoap 2.4.0 documentation",
+    description: `Fetch a specific section of the Liquidsoap documentation for the requested version (default ${DEFAULT_VERSION}). Use \`list_versions\` to see known versions.`,
     inputSchema: {
       type: "object",
       properties: {
         section: {
           type: "string",
-          description: `Documentation section to fetch. Available: ${Object.keys(DOC_SECTIONS).join(", ")}`,
-          enum: Object.keys(DOC_SECTIONS),
+          description: `Documentation section to fetch. Available: ${SECTION_NAMES.join(", ")}`,
+          enum: SECTION_NAMES,
+        },
+        version: {
+          type: "string",
+          description: `Liquidsoap version to fetch docs for. Default: ${DEFAULT_VERSION}. Known: ${KNOWN_VERSIONS.join(", ")}.`,
+          enum: KNOWN_VERSIONS,
         },
         max_length: {
           type: "number",
@@ -329,7 +391,7 @@ const tools: Tool[] = [
   },
   {
     name: "search_functions",
-    description: "Search for functions or operators in the LiquidSoap API reference",
+    description: `Search for functions or operators in the Liquidsoap API reference for the requested version (default ${DEFAULT_VERSION}).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -337,16 +399,27 @@ const tools: Tool[] = [
           type: "string",
           description: "Search term (function name, keyword, or description)",
         },
+        version: {
+          type: "string",
+          description: `Liquidsoap version to search in. Default: ${DEFAULT_VERSION}.`,
+          enum: KNOWN_VERSIONS,
+        },
       },
       required: ["query"],
     },
   },
   {
     name: "get_changelog",
-    description: "Get the changelog and breaking changes for LiquidSoap 2.4.0",
+    description: `Get the changelog / migration notes for the requested Liquidsoap version (default ${DEFAULT_VERSION}). Fetches the live migrating.html page for the version.`,
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: {
+        version: {
+          type: "string",
+          description: `Liquidsoap version. Default: ${DEFAULT_VERSION}.`,
+          enum: KNOWN_VERSIONS,
+        },
+      },
     },
   },
   {
@@ -365,10 +438,16 @@ const tools: Tool[] = [
   },
   {
     name: "list_sections",
-    description: "List all available documentation sections with descriptions",
+    description: `List all documentation sections with their URL for the requested version (default ${DEFAULT_VERSION}).`,
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: {
+        version: {
+          type: "string",
+          description: `Liquidsoap version. Default: ${DEFAULT_VERSION}.`,
+          enum: KNOWN_VERSIONS,
+        },
+      },
     },
   },
   {
@@ -415,8 +494,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             {
               type: "text",
               text: JSON.stringify({
-                version: LIQUIDSOAP_VERSION,
-                documentation_base: DOC_BASE_URL,
+                default_version: DEFAULT_VERSION,
+                default_documentation_base: docBase(DEFAULT_VERSION),
+                known_versions: KNOWN_VERSIONS,
                 server_version: "1.0.0",
               }, null, 2),
             },
@@ -424,18 +504,29 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         };
       }
 
-      case "list_sections": {
-        const sections = Object.entries(DOC_SECTIONS).map(([key, info]) => ({
-          name: key,
-          url: info.url,
-          description: info.description,
-        }));
+      case "list_versions": {
+        const payload = {
+          default: DEFAULT_VERSION,
+          versions: KNOWN_VERSIONS.map((v) => ({
+            version: v,
+            doc_path: LIQUIDSOAP_VERSIONS[v].docPath,
+            documentation_base: docBase(v),
+            is_default: v === DEFAULT_VERSION,
+          })),
+        };
+        return {
+          content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+        };
+      }
 
+      case "list_sections": {
+        const version = resolveVersion(args?.version);
+        const sections = listSectionsForVersion(version);
         return {
           content: [
             {
               type: "text",
-              text: JSON.stringify(sections, null, 2),
+              text: JSON.stringify({ version, sections }, null, 2),
             },
           ],
         };
@@ -446,14 +537,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           throw new Error("Missing arguments");
         }
         const section = args.section as string;
+        const version = resolveVersion(args.version);
         const maxLength = (args.max_length as number) || 50000;
 
-        if (!DOC_SECTIONS[section as keyof typeof DOC_SECTIONS]) {
-          throw new Error(`Unknown section: ${section}. Available: ${Object.keys(DOC_SECTIONS).join(", ")}`);
+        if (!SECTION_PATHS[section]) {
+          throw new Error(`Unknown section: ${section}. Available: ${SECTION_NAMES.join(", ")}`);
         }
 
-        const docInfo = DOC_SECTIONS[section as keyof typeof DOC_SECTIONS];
-        const html = await fetchDocumentation(docInfo.url);
+        const url = sectionUrl(version, section);
+        const html = await fetchDocumentation(url);
         let text = extractTextFromHtml(html);
 
         if (text.length > maxLength) {
@@ -464,7 +556,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           content: [
             {
               type: "text",
-              text: `# LiquidSoap 2.4.0 - ${section}\n\nSource: ${docInfo.url}\n\n${text}`,
+              text: `# Liquidsoap ${version} — ${section}\n\nSource: ${url}\n\n${text}`,
             },
           ],
         };
@@ -475,7 +567,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           throw new Error("Missing arguments");
         }
         const query = args.query as string;
-        const results = await searchFunctions(query);
+        const version = resolveVersion(args.version);
+        const results = await searchFunctions(query, version);
 
         return {
           content: [
@@ -488,53 +581,21 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case "get_changelog": {
-        const changelog = `# LiquidSoap 2.4.0 Changelog
-
-## Language Improvements
-
-- **Function argument destructuring**: Function arguments can now be destructured using the same patterns as variable assignment
-- **Enhanced labelled arguments**: Improved syntax for labelled function arguments
-- **Top-level variable warnings**: Warnings issued when erasing top-level variables
-- **First-class null**: The \`null\` value is now a first-class constant; calls to \`null()\` are deprecated
-- **Script path variable**: New variable \`liquidsoap.script.path\` exposes the current script's file path
-
-## Core Changes
-
-- **Asynchronous callbacks**: Callback functions have moved to source methods and execute asynchronously by default
-- **New decoder API**: New file-to-file \`decoder.add\` API makes external decoders easier to implement
-- **Insert metadata method**: Default \`insert_metadata\` method added to every source; older \`insert_metadata\` operator is deprecated
-- **TLS client certificates**: Client-certificate support now available for TLS transports
-
-## New Utilities
-
-- **Cron support**: Added \`cron.parse\`, \`cron.add\`, and \`cron.remove\` for scheduling cron-like asynchronous tasks
-- **LUFS loudness correction**: New LUFS-based per-track loudness correction function
-- **Unified normalization**: \`replaygain\` replaced by unified \`normalize_track_gain\`
-
-## Breaking Changes
-
-- Callbacks moved to source methods and are asynchronous by default
-- \`insert_metadata\` operator deprecated (use source method instead)
-- \`null()\` function calls deprecated (use \`null\` constant)
-- Many functions renamed or deprecated (see migration guide)
-
-## Migration Guide
-
-When migrating from earlier versions:
-
-1. Update callback functions to use source methods
-2. Replace \`insert_metadata\` operator calls with source methods
-3. Replace \`null()\` with \`null\` constant
-4. Check for deprecated function warnings and update to new names
-5. Review asynchronous callback behavior
-
-For complete details, see: https://www.liquidsoap.info/doc-2.4.0/migrating.html`;
-
+        const version = resolveVersion(args?.version);
+        const url = sectionUrl(version, "migrating");
+        let body: string;
+        try {
+          const html = await fetchDocumentation(url);
+          body = extractTextFromHtml(html);
+        } catch (e) {
+          body = `Could not fetch migrating.html: ${e instanceof Error ? e.message : String(e)}`;
+        }
+        const header = `# Liquidsoap ${version} — changelog / migration notes\n\nSource: ${url}\n`;
         return {
           content: [
             {
               type: "text",
-              text: changelog,
+              text: `${header}\n${body}`,
             },
           ],
         };

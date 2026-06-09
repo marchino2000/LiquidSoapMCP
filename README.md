@@ -180,12 +180,16 @@ docker build -t liquidsoap-mcp-server .
 # Supported Tools
 
 ## Core Tools
-- `get_version`
-- `list_sections`
-- `get_documentation(section)`
-- `search_functions(query)`
-- `get_changelog`
-- `get_examples(topic)`
+
+All documentation tools accept an optional `version` argument. Omit it to use the server default, which is always the newest version known to this server (currently `2.4.3`). Call `list_versions` to enumerate known versions and identify the default.
+
+- `get_version` — returns default version, doc base, and list of known versions.
+- `list_versions` — full map of known versions to their documentation paths and URLs, with the default marked.
+- `list_sections({ version? })` — sections with their resolved URLs for the requested version.
+- `get_documentation({ section, version?, max_length? })`
+- `search_functions({ query, version? })`
+- `get_changelog({ version? })` — fetches `migrating.html` for the version.
+- `get_examples({ task })` — version-independent snippets.
 - `validate_script_syntax({ script | script_path, version? })` — runs `liquidsoap --check` inside the official `savonet/liquidsoap` Docker image. The image tag is resolved from the script's `# ... version v<X.Y.Z>` header (or via the `version` argument). Requires Docker installed and the daemon running.
 
 ## Documentation Sections
