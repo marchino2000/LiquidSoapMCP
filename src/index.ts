@@ -8,6 +8,16 @@ import {
   Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import fetch from "node-fetch";
+import {
+  extractVersion,
+  checkDockerAvailable,
+  runDockerCheck,
+  withTempScript,
+  runDeprecationChecks,
+  readScriptFile,
+  type ValidationResult,
+  type DeprecationWarning,
+} from "./dockerValidator.js";
 
 const LIQUIDSOAP_VERSION = "2.4.0";
 const DOC_BASE_URL = `https://www.liquidsoap.info/doc-${LIQUIDSOAP_VERSION}`;
@@ -222,6 +232,57 @@ end)`,
   return `No specific example found for "${task}". Available examples: ${availableExamples}`;
 }
 
+function formatValidationReport(
+  result: ValidationResult,
+  warnings: DeprecationWarning[],
+  label: string
+): string {
+  const lines: string[] = [];
+  lines.push(`# Liquidsoap validation: ${label}`);
+  lines.push(`Image: \`${result.image}\` | exit code: ${result.exitCode}`);
+  lines.push("");
+
+  if (result.ok) {
+    lines.push(`✅ Passes \`liquidsoap --check\` against ${result.image}.`);
+  } else {
+    lines.push(`❌ Validation failed.`);
+    if (result.imageMissing) {
+      lines.push("");
+      lines.push(
+        `Image tag \`${result.image}\` was not found on Docker Hub. The version header in the script likely does not match a real Liquidsoap release.`
+      );
+    }
+    if (result.errors.length > 0) {
+      lines.push("");
+      lines.push("## Errors");
+      for (const err of result.errors) {
+        lines.push(
+          `- ${err.file}:${err.line} (char ${err.column}) — ${err.message.replace(/\n/g, " ")}`
+        );
+      }
+    } else {
+      const blob = (result.stderr || result.stdout).trim();
+      if (blob) {
+        lines.push("");
+        lines.push("## Compiler output");
+        lines.push("```");
+        lines.push(blob.slice(0, 4000));
+        lines.push("```");
+      }
+    }
+  }
+
+  if (warnings.length > 0) {
+    lines.push("");
+    lines.push("## Deprecation warnings (preflight regex)");
+    for (const w of warnings) {
+      lines.push(`- ${w.message}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
 /**
  * Main server
  */
@@ -312,16 +373,27 @@ const tools: Tool[] = [
   },
   {
     name: "validate_script_syntax",
-    description: "Provide basic syntax validation and best practices for a LiquidSoap script",
+    description:
+      "Validate a LiquidSoap script by running `liquidsoap --check` inside the official savonet/liquidsoap Docker image. Detects parser and type errors. Resolves the image tag from the script header (`# ... version v<X.Y.Z>`) unless overridden by the `version` arg. Requires Docker to be installed and the daemon running.",
     inputSchema: {
       type: "object",
       properties: {
         script: {
           type: "string",
-          description: "LiquidSoap script code to validate",
+          description:
+            "LiquidSoap script content. Written to a temp file before validation. Provide either `script` or `script_path`, not both.",
+        },
+        script_path: {
+          type: "string",
+          description:
+            "Absolute host path to an existing .liq file. Mounted read-only into the container. Provide either `script` or `script_path`, not both.",
+        },
+        version: {
+          type: "string",
+          description:
+            "Override the Liquidsoap version tag (e.g. '2.4.2'). Falls back to the version header inside the script.",
         },
       },
-      required: ["script"],
     },
   },
 ];
@@ -489,63 +561,64 @@ For complete details, see: https://www.liquidsoap.info/doc-2.4.0/migrating.html`
         if (!args) {
           throw new Error("Missing arguments");
         }
-        const script = args.script as string;
-        const issues: string[] = [];
-        const warnings: string[] = [];
+        const script = args.script as string | undefined;
+        const scriptPath = args.script_path as string | undefined;
+        const versionOverride = args.version as string | undefined;
 
-        // Basic validation checks
-        if (script.includes("null()")) {
-          warnings.push("⚠️  Use of deprecated null() function. Use 'null' constant instead.");
+        if (!script && !scriptPath) {
+          throw new Error(
+            "Provide either `script` (content) or `script_path` (absolute file path)."
+          );
+        }
+        if (script && scriptPath) {
+          throw new Error(
+            "Provide only one of `script` or `script_path`, not both."
+          );
         }
 
-        if (script.includes("insert_metadata(") && !script.includes(".insert_metadata(")) {
-          warnings.push("⚠️  Deprecated insert_metadata operator. Use source.insert_metadata() method instead.");
+        const content = scriptPath ? await readScriptFile(scriptPath) : script!;
+        const label = scriptPath ?? "<inline script>";
+
+        const version = versionOverride ?? extractVersion(content);
+        if (!version) {
+          return {
+            content: [
+              {
+                type: "text",
+                text:
+                  "No version header detected in script. Expected a line like:\n" +
+                  "  # This Liquidsoap script is created for version v2.4.2\n\n" +
+                  "Provide a `version` argument (e.g. \"2.4.2\") or add the header, then retry.",
+              },
+            ],
+            isError: true,
+          };
         }
 
-        if (script.includes("replaygain")) {
-          warnings.push("⚠️  'replaygain' is deprecated. Use 'normalize_track_gain' instead.");
+        const docker = await checkDockerAvailable();
+        if (!docker.ok) {
+          return {
+            content: [{ type: "text", text: `Docker unavailable: ${docker.error}` }],
+            isError: true,
+          };
         }
 
-        // Check for common syntax issues
-        const lines = script.split("\n");
-        for (let i = 0; i < lines.length; i++) {
-          const line = lines[i].trim();
+        const warnings = runDeprecationChecks(content);
 
-          // Check for unmatched parentheses
-          const openParens = (line.match(/\(/g) || []).length;
-          const closeParens = (line.match(/\)/g) || []).length;
-          if (openParens !== closeParens && !line.startsWith("#")) {
-            issues.push(`Line ${i + 1}: Unmatched parentheses`);
-          }
-        }
-
-        // Check for output without proper configuration
-        if (script.includes("output.") && !script.match(/output\.\w+\([^)]*\)/)) {
-          warnings.push("⚠️  Output statement may be incomplete or missing required parameters");
-        }
-
-        let result = "# Script Validation Results\n\n";
-
-        if (issues.length === 0 && warnings.length === 0) {
-          result += "✅ No obvious syntax issues or deprecated usage detected.\n\n";
-          result += "Note: This is a basic check. Run 'liquidsoap --check script.liq' for comprehensive validation.";
-        } else {
-          if (issues.length > 0) {
-            result += "## Issues\n" + issues.join("\n") + "\n\n";
-          }
-          if (warnings.length > 0) {
-            result += "## Warnings\n" + warnings.join("\n") + "\n\n";
-          }
-          result += "Run 'liquidsoap --check script.liq' for comprehensive validation.";
-        }
+        const result: ValidationResult = scriptPath
+          ? await runDockerCheck({ hostPath: scriptPath, version })
+          : await withTempScript(content, (p) =>
+              runDockerCheck({ hostPath: p, version })
+            );
 
         return {
           content: [
             {
               type: "text",
-              text: result,
+              text: formatValidationReport(result, warnings, label),
             },
           ],
+          isError: !result.ok,
         };
       }
 

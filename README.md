@@ -65,6 +65,7 @@ It exposes a clean, structured API around the official docs so your assistant be
 - Detect deprecated functions (e.g. `null()`, `insert_metadata`)  
 - Warn about 1.x syntax  
 - Highlight common design pitfalls  
+- **Real `liquidsoap --check` validation** via the official `savonet/liquidsoap` Docker image — full parser + type check, not regex.  
 
 ## Example Library
 Ready-to-use snippets:
@@ -185,7 +186,7 @@ docker build -t liquidsoap-mcp-server .
 - `search_functions(query)`
 - `get_changelog`
 - `get_examples(topic)`
-- `validate_script_syntax(script)`
+- `validate_script_syntax({ script | script_path, version? })` — runs `liquidsoap --check` inside the official `savonet/liquidsoap` Docker image. The image tag is resolved from the script's `# ... version v<X.Y.Z>` header (or via the `version` argument). Requires Docker installed and the daemon running.
 
 ## Documentation Sections
 - `language`
@@ -202,7 +203,7 @@ docker build -t liquidsoap-mcp-server .
 # Roadmap
 
 - [ ] Liquidsoap script graph visualization  
-- [ ] Integrate `liquidsoap --check` for full type validation  
+- [x] Integrate `liquidsoap --check` for full type validation  
 - [ ] Multi-version switching (2.2.x, 2.3.x, etc.)  
 - [ ] Fuzzy search & semantic function lookup  
 - [ ] “Explain this error log” tool  
