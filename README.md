@@ -165,10 +165,26 @@ npm run build
   "mcpServers": {
     "liquidsoap": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "liquidsoap-mcp-server"]
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "-v",
+        "/var/run/docker.sock:/var/run/docker.sock",
+        "liquidsoap-mcp-server"
+      ]
     }
   }
 }
+```
+
+The `-v /var/run/docker.sock:/var/run/docker.sock` mount lets the server reach the host Docker daemon (via `dockerode`) to run `liquidsoap --check`. Without it, documentation tools still work but `validate_script_syntax` fails — no daemon to talk to.
+
+> **Security note:** mounting the Docker socket grants the container root-equivalent control of the host Docker daemon. Mount it only when you trust the image and need validation.
+
+On Windows hosts, use the named pipe instead:
+```
+-v //./pipe/docker_engine://./pipe/docker_engine
 ```
 
 **Build the image:**

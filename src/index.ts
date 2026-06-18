@@ -12,7 +12,6 @@ import {
   extractVersion,
   checkDockerAvailable,
   runDockerCheck,
-  withTempScript,
   runDeprecationChecks,
   readScriptFile,
   type ValidationResult,
@@ -679,9 +678,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         }
 
         const warnings = runDeprecationChecks(content);
-        const result: ValidationResult = scriptPath
-          ? await runDockerCheck({ hostPath: scriptPath, version })
-          : await withTempScript(content, (p) => runDockerCheck({ hostPath: p, version }));
+        const result: ValidationResult = await runDockerCheck({
+          script: content,
+          version,
+          displayPath: label,
+        });
 
         const report = formatValidationReport(result, warnings, label);
         return result.ok ? textResponse(report) : errorResponse(report);
@@ -719,11 +720,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           return errorResponse(`Docker unavailable: ${docker.error}`);
         }
 
-        const result: DescribeSourcesResult = scriptPath
-          ? await runDescribeSources({ hostPath: scriptPath, version, dumpDelay })
-          : await withTempScript(content, (p) =>
-              runDescribeSources({ hostPath: p, version, dumpDelay })
-            );
+        const result: DescribeSourcesResult = await runDescribeSources({
+          script: content,
+          version,
+          dumpDelay,
+          displayPath: label,
+        });
 
         const report = formatDescribeReport(result, label, direction);
         return result.ok ? textResponse(report) : errorResponse(report);

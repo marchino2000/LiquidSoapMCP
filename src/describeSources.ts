@@ -1,12 +1,10 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { parseLiquidsoapErrors, type ErrorBlock } from "./dockerValidator.js";
+import {
+  CONTAINER_PATH,
+  parseLiquidsoapErrors,
+  runLiquidsoapContainer,
+  type ErrorBlock,
+} from "./dockerValidator.js";
 
-const execFileAsync = promisify(execFile);
-
-const CONTAINER_PATH = "/data/liquidsoap.liq";
-const DOCKER_TIMEOUT_MS = 5 * 60_000;
-const MAX_BUFFER = 10 * 1024 * 1024;
 const DEFAULT_DUMP_DELAY = 0.1;
 
 export interface SourceNode {
@@ -31,66 +29,41 @@ export interface DescribeSourcesResult {
 }
 
 export async function runDescribeSources(opts: {
-  hostPath: string;
+  script: string;
   version: string;
   dumpDelay?: number;
+  displayPath?: string;
 }): Promise<DescribeSourcesResult> {
-  const { hostPath, version } = opts;
+  const { script, version } = opts;
   const dumpDelay = opts.dumpDelay ?? DEFAULT_DUMP_DELAY;
-  const image = `savonet/liquidsoap:v${version}`;
-  const args = [
-    "run",
-    "--rm",
-    "--network",
-    "none",
-    "-v",
-    `${hostPath}:${CONTAINER_PATH}:ro`,
-    image,
-    "liquidsoap",
-    "--describe-sources",
-    "--dump-delay",
-    String(dumpDelay),
-    CONTAINER_PATH,
-  ];
 
-  let stdout = "";
-  let stderr = "";
-  let exitCode = 0;
+  const run = await runLiquidsoapContainer({
+    script,
+    version,
+    network: "none",
+    // ENTRYPOINT is `/usr/bin/liquidsoap`; do not repeat it in the command.
+    command: [
+      "--describe-sources",
+      "--dump-delay",
+      String(dumpDelay),
+      CONTAINER_PATH,
+    ],
+  });
 
-  try {
-    const res = await execFileAsync("docker", args, {
-      env: { ...process.env, MSYS_NO_PATHCONV: "1" },
-      maxBuffer: MAX_BUFFER,
-      timeout: DOCKER_TIMEOUT_MS,
-    });
-    stdout = res.stdout;
-    stderr = res.stderr;
-  } catch (e: unknown) {
-    const err = e as NodeJS.ErrnoException & { stdout?: string; stderr?: string };
-    stdout = err?.stdout?.toString() ?? "";
-    stderr = err?.stderr?.toString() ?? err?.message ?? String(e);
-    exitCode = typeof err?.code === "number" ? err.code : 1;
-  }
-
-  const combined = `${stderr}\n${stdout}`;
-  const imageMissing =
-    /manifest unknown|not found: manifest unknown|repository .* not found|pull access denied/i.test(
-      combined
-    );
-
-  const errors = parseLiquidsoapErrors(combined, hostPath);
-  const roots = errors.length === 0 ? parseDescribeTree(stdout) : [];
+  const combined = `${run.stderr}\n${run.stdout}`;
+  const errors = parseLiquidsoapErrors(combined, opts.displayPath ?? CONTAINER_PATH);
+  const roots = errors.length === 0 ? parseDescribeTree(run.stdout) : [];
 
   return {
-    ok: exitCode === 0 && errors.length === 0,
-    exitCode,
-    image,
+    ok: run.exitCode === 0 && errors.length === 0,
+    exitCode: run.exitCode,
+    image: run.image,
     version,
-    stdout,
-    stderr,
+    stdout: run.stdout,
+    stderr: run.stderr,
     roots,
     errors,
-    imageMissing,
+    imageMissing: run.imageMissing,
   };
 }
 
