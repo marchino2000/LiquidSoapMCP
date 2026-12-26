@@ -51,7 +51,7 @@ It exposes a clean, structured API around the official docs (per version) plus a
 # Features
 
 ## Multi-Version Documentation
-- Known versions: `2.4.3`, `2.4.2`, `2.4.1`, `2.4.0`, `2.3.3`, `2.3.2`, `2.3.1`, `2.3.0`, `2.2.5` – `2.2.0`.
+- Known versions: up to 2.4.7.
 - Default = newest known version (currently `2.4.3`). Every doc tool accepts an optional `version` arg.  
 - Full language reference, core API, protocols, settings, FFmpeg, encoders, cookbook, quickstart, migrating notes — per version.
 
@@ -116,7 +116,7 @@ npm install -g liquidsoap-mcp-server
 ## Or run from source
 
 ```bash
-git clone https://github.com/splinesreticulating/LiquidSoapMCP.git
+git clone https://github.com/marchino2000/LiquidSoapMCP.git
 cd LiquidSoapMCP
 npm install
 npm run build
