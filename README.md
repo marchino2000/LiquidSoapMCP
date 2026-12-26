@@ -52,7 +52,7 @@ It exposes a clean, structured API around the official docs (per version) plus a
 
 ## Multi-Version Documentation
 - Known versions: up to 2.4.7.
-- Default = newest known version (currently `2.4.3`). Every doc tool accepts an optional `version` arg.  
+- Default = newest known version (currently `2.4.7`). Every doc tool accepts an optional `version` arg.  
 - Full language reference, core API, protocols, settings, FFmpeg, encoders, cookbook, quickstart, migrating notes — per version.
 
 ## Smart Search
